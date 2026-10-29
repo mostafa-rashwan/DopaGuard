@@ -6,11 +6,10 @@ from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from ..config import Rules as R
-from ..db import get_db
+from ..db import Base, get_db
 from ..deps import current_device
 from ..errors import ApiError
-from ..models import (AppSession, AppSuggestion, DailyChallenge, DailyPlan, DailySurvey, DailyUsage, Device,
-                      LockEvent, Task)
+from ..models import DailyPlan, Device
 from ..schemas import DevicePatch, RegisterIn, naive
 
 router = APIRouter(tags=["devices"])
@@ -77,8 +76,8 @@ def patch_me(body: DevicePatch, d: Device = Depends(current_device), db: Session
 
     if "focus_mode" in changes:
         if changes["focus_mode"] and not d.focus_mode:
-            from ..models import DailyPlan as _P  # Focus Mode needs the 3 baseline days.
-            days = db.query(_P).filter(_P.device_id == d.id).count()
+            # Focus Mode needs the 3 baseline days.
+            days = db.query(DailyPlan).filter(DailyPlan.device_id == d.id).count()
             if days <= R.BASELINE_DAYS:
                 raise ApiError(422, "validation_error", "Focus Mode can be turned on from day 4",
                                {"focus_mode": ["Needs 3 days of data first"]})
@@ -106,8 +105,10 @@ def patch_me(body: DevicePatch, d: Device = Depends(current_device), db: Session
 
 @router.delete("/devices/me", status_code=204)
 def delete_me(d: Device = Depends(current_device), db: Session = Depends(get_db)):
-    for model in (AppSession, DailyUsage, DailyPlan, DailySurvey, Task, DailyChallenge, LockEvent, AppSuggestion):
-        db.execute(delete(model).where(model.device_id == d.id))
+    # Every table with a device_id, so a table added later can't be forgotten here.
+    for table in Base.metadata.sorted_tables:
+        if "device_id" in table.c:
+            db.execute(delete(table).where(table.c.device_id == d.id))
     db.delete(d)
     db.commit()
     return Response(status_code=204)
