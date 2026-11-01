@@ -95,6 +95,9 @@ def sync(body: SyncIn, d: Device = Depends(current_device), db: Session = Depend
         row = db.scalars(select(DailySurvey).where(DailySurvey.device_id == d.id, DailySurvey.date == sv.date)).first()
         if row is None:
             row = db.get(DailySurvey, sv.survey_id) or DailySurvey(id=sv.survey_id, device_id=d.id, date=sv.date)
+        if row.device_id != d.id:
+            rejected.append({"type": "surveys", "id": sv.survey_id, "reason": "id belongs to another device"})
+            continue
         for k, v in sv.model_dump(exclude={"survey_id"}).items():
             setattr(row, k, naive(v) if isinstance(v, datetime) else v)
         db.add(row)
@@ -104,7 +107,11 @@ def sync(body: SyncIn, d: Device = Depends(current_device), db: Session = Depend
 
     # 4. Lock events.
     for ev in body.lock_events:
-        if db.get(LockEvent, ev.id) is None:
+        known = db.get(LockEvent, ev.id)
+        if known and known.device_id != d.id:
+            rejected.append({"type": "lock_events", "id": ev.id, "reason": "id belongs to another device"})
+            continue
+        if known is None:
             db.add(LockEvent(id=ev.id, device_id=d.id, ts=naive(ev.ts), package=ev.package, reason=ev.reason, action=ev.action))
         accepted["lock_events"] += 1
 
