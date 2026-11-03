@@ -4,6 +4,7 @@ from datetime import date
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from app.services import ml_model
 from tests.test_api import register
@@ -51,6 +52,19 @@ def test_sync_scores_phone_sessions_and_drives_the_focus_score(client):
     bad = phone_session(day) | {"end_ts": f"{day}T20:00:00+02:00"}
     r2 = client.post("/api/v1/sync", headers=h, json={"phone_sessions": rows + [bad]}).json()
     assert r2["accepted"]["phone_sessions"] == 2 and r2["rejected"][0]["reason"] == "end_ts before start_ts"
+
+
+@pytest.mark.parametrize("seconds", [0, 9.5])
+def test_a_session_under_10_seconds_is_stored_but_not_scored(client, seconds):
+    """The notebook dropped sessions under 10 s, and 0 s divides by zero in its rates."""
+    _, h = register(client)
+    p = phone_session(date.today()) | {"duration_sec": seconds}
+    r = client.post("/api/v1/sync", headers=h, json={"phone_sessions": [p]})
+    assert r.json()["accepted"]["phone_sessions"] == 1
+    from app.db import SessionLocal
+    from app.models import PhoneSession
+    with SessionLocal() as db:
+        assert db.get(PhoneSession, p["id"]).p_rabbit_hole is None
 
 
 def test_challenge_history(client):

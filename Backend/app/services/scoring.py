@@ -8,6 +8,9 @@ from ..models import AppSession, PhoneSession
 from .ml_model import model
 from .rules import Features, rule_score
 
+# The training notebook dropped shorter sessions, and its per-minute features divide by the duration.
+MODEL_MIN_SEC = 10
+
 
 def estimated_by() -> str:
     return f"ml:{model.version}" if model.loaded else "rules"
@@ -32,6 +35,7 @@ def score_sessions(sessions: list[AppSession]) -> None:
 
 def score_phone_sessions(rows: list[PhoneSession]) -> None:
     """The model's probability + its decision (threshold from the bundle)."""
+    rows = [r for r in rows if r.duration_sec >= MODEL_MIN_SEC]
     probs = model.predict([r.features() for r in rows])
     for r, p in zip(rows, probs):
         r.p_rabbit_hole = round(p, 4)
