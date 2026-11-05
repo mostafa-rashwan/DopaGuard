@@ -10,7 +10,7 @@ from ..db import Base, get_db
 from ..deps import current_device
 from ..errors import ApiError
 from ..models import DailyPlan, Device
-from ..schemas import DevicePatch, RegisterIn, naive
+from ..schemas import DevicePatch, RegisterIn
 
 router = APIRouter(tags=["devices"])
 
@@ -42,7 +42,7 @@ def register(body: RegisterIn, response: Response, db: Session = Depends(get_db)
     d = Device(
         id=body.device_id,
         app_version=body.app_version,
-        consent_at=naive(body.consent_at),
+        consent_at=body.consent_at,
         tracked_packages=list(dict.fromkeys(body.tracked_packages)),
         auto_added_packages=[],
         trusted_packages=[],
