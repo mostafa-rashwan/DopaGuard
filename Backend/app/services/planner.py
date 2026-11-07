@@ -77,6 +77,19 @@ def close_day(db: Session, plan: DailyPlan) -> None:
     plan.closed = True
 
 
+def refresh_days(db: Session, device_id: str, days: set[date]) -> None:
+    """New rows arrived for these days: label them from the day's survey, and score closed days again.
+
+    Limits that were already given out stay as they are.
+    """
+    for survey in db.scalars(select(DailySurvey).where(DailySurvey.device_id == device_id, DailySurvey.date.in_(days))):
+        apply_labels(db, survey)
+    for plan in db.scalars(select(DailyPlan).where(
+        DailyPlan.device_id == device_id, DailyPlan.date.in_(days), DailyPlan.closed.is_(True)
+    )):
+        close_day(db, plan)
+
+
 # --- helpers -------------------------------------------------------------------
 
 def never_lock(pkg: str) -> bool:

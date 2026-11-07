@@ -18,7 +18,7 @@ from ..models import (AppSession, AppSuggestion, DailyChallenge, DailyPlan, Dail
 from ..schemas import (ChallengeDoneIn, DailyUsageIn, LockEventIn, PhoneSessionIn, SessionIn, SuggestionResponseIn,
                        SurveyIn, SyncIn)
 from ..services import rules
-from ..services.planner import apply_labels, day_of, day_scores, locked_packages
+from ..services.planner import day_of, day_scores, locked_packages, refresh_days
 from ..services.scoring import estimated_by, score_phone_sessions, score_sessions
 
 router = APIRouter(tags=["sync"])
@@ -148,8 +148,9 @@ def sync(body: SyncIn, d: Device = Depends(current_device), db: Session = Depend
     score_sessions(saved["sessions"])
     score_phone_sessions(saved["phone_sessions"])
     db.flush()
-    for survey in saved["surveys"]:
-        apply_labels(db, survey)
+    days = {row.day for row in saved["sessions"] + saved["phone_sessions"]}
+    days |= {row.date for row in saved["daily_usage"] + saved["surveys"]}
+    refresh_days(db, d.id, days)
     db.flush()
 
     # Keep today's plan in line with the device's app lists.
