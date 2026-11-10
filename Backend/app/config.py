@@ -32,6 +32,7 @@ class Rules:
 
     # Baseline + tapering
     BASELINE_DAYS = 3
+    BASELINE_NO_DATA_MIN = 120
     LIMIT_FLOOR_MIN = 30
     TAPER_MIN_CUT = 0.05
     TAPER_MAX_EXTRA = 0.10  # 5% at 60 → 15% at 0

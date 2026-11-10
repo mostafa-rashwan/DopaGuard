@@ -163,15 +163,22 @@ def get_today_plan(db: Session, device: Device, day: date, now: datetime | None 
 
 def _set_limit(db: Session, device: Device, plan: DailyPlan, previous: list[DailyPlan]) -> None:
     if device.baseline_min is None:
-        base_days = [p.date for p in previous if p.is_baseline]
         mins = []
-        for d in base_days:
-            u = usage_of(db, device.id, d)
-            mins.append(u.fast_content_min if u else round(sum(s.duration_sec for s in sessions_of(db, device.id, d) if s.is_fast_app) / 60))
-        device.baseline_min = round(sum(mins) / len(mins)) if mins else 120
-        plan.limit_min = max(R.LIMIT_FLOOR_MIN, device.baseline_min)
+        for d in (p.date for p in previous if p.is_baseline):
+            usage, sessions = usage_of(db, device.id, d), sessions_of(db, device.id, d)
+            if usage:
+                mins.append(usage.fast_content_min)
+            elif sessions:
+                mins.append(round(sum(s.duration_sec for s in sessions if s.is_fast_app) / 60))
+            # Neither: the phone never uploaded that day, which doesn't mean zero minutes.
         plan.taper_pct = 0.0
-        plan.taper_reason = f"Starting from your own average ({device.baseline_min} min a day)"
+        if mins:
+            device.baseline_min = round(sum(mins) / len(mins))
+            plan.taper_reason = f"Starting from your own average ({device.baseline_min} min a day)"
+        else:
+            device.baseline_min = R.BASELINE_NO_DATA_MIN
+            plan.taper_reason = f"No usage data yet, starting from {device.baseline_min} min a day"
+        plan.limit_min = max(R.LIMIT_FLOOR_MIN, device.baseline_min)
         return
 
     if device.baseline_min < R.LIMIT_FLOOR_MIN:
