@@ -7,13 +7,16 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..deps import current_device
+from ..errors import ApiError
 from ..models import AppSuggestion, Challenge, DailyChallenge, DailyPlan, Device, Task
 from ..schemas import naive
 from ..services import rules
-from ..services.planner import day_scores, get_today_plan, plan_json, usage_of
+from ..services.planner import day_scores, device_today, get_today_plan, plan_json, usage_of
 from ..services.ml_model import model
 
 router = APIRouter()
+
+FIRST_DAY = date(2026, 1, 1)  # nobody used the app before that
 
 
 @router.get("/health", tags=["health"])
@@ -29,6 +32,8 @@ def plan_today(
     db: Session = Depends(get_db),
 ):
     day = date_ or (naive(wake_ts).date() if wake_ts else date.today())
+    if not FIRST_DAY <= day <= date.today() + timedelta(days=1):
+        raise ApiError(422, "validation_error", "Check the date on this phone", {"date": ["Not a possible day for a plan"]})
     plan = get_today_plan(db, d, day)
     body = plan_json(db, d, plan)
     db.commit()
@@ -37,7 +42,7 @@ def plan_today(
 
 @router.get("/dashboard", tags=["dashboard"])
 def dashboard(days: int = Query(7, ge=1, le=60), d: Device = Depends(current_device), db: Session = Depends(get_db)):
-    today = date.today()
+    today = device_today(db, d.id)
     plans = {p.date: p for p in db.scalars(select(DailyPlan).where(
         DailyPlan.device_id == d.id, DailyPlan.date > today - timedelta(days=days)))}
     out = []

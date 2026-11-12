@@ -29,6 +29,17 @@ def day_of(db: Session, device_id: str, ts: datetime) -> date:
     return ts.date()
 
 
+def device_today(db: Session, device_id: str) -> date:
+    """The phone's current date. It can be one ahead of the server's: hosts run in UTC, Cairo is UTC+2 or +3.
+
+    /dashboard and /sync don't send a date, but /plan/today does, so a plan for tomorrow means the phone is there already.
+    """
+    today = date.today()
+    tomorrow = today + timedelta(days=1)
+    ahead = db.scalars(select(DailyPlan).where(DailyPlan.device_id == device_id, DailyPlan.date == tomorrow)).first()
+    return tomorrow if ahead else today
+
+
 def sessions_of(db: Session, device_id: str, day: date) -> list[AppSession]:
     return list(db.scalars(select(AppSession).where(AppSession.device_id == device_id, AppSession.day == day)))
 
