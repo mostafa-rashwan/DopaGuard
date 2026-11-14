@@ -16,7 +16,7 @@ router = APIRouter(tags=["tasks"])
 
 
 def _prio(v) -> int:
-    return v if isinstance(v, int) and v in (1, 2, 3) else PRIORITY_TO_INT.get(v, 2)
+    return PRIORITY_TO_INT.get(v, v)  # 1, 2 and 3 are accepted as they are
 
 
 def _status(v: str) -> str:

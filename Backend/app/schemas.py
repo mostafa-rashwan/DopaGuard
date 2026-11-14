@@ -1,8 +1,9 @@
 """Request bodies (file 03). Responses are plain dicts shaped exactly like the contract."""
 from datetime import date, datetime, time
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 
 def naive(dt: datetime | None) -> datetime | None:
@@ -18,6 +19,22 @@ Count = Annotated[int, Field(ge=0, le=MAX_INT)]
 Amount = Annotated[float, Field(ge=0, le=MAX_INT)]
 Ratio = Annotated[float, Field(ge=0, le=1)]
 LocalTime = Annotated[datetime, AfterValidator(naive)]
+Packages = Annotated[list[Package], Field(max_length=1000)]
+
+
+def _random_uuid(v: str) -> str:
+    if UUID(v).version != 4:
+        raise ValueError("Must be a random (version 4) UUID")
+    return v
+
+
+def _not_null(*fields: str):
+    """For PATCH bodies: leaving the field out means "keep it", but null has no meaning for these."""
+    def check(v):
+        if v is None:
+            raise ValueError("Can't be null")
+        return v
+    return field_validator(*fields, mode="before")(check)
 
 
 class _In(BaseModel):
@@ -25,25 +42,29 @@ class _In(BaseModel):
 
 
 class RegisterIn(_In):
-    device_id: str = Field(min_length=8, max_length=36)
-    app_version: str | None = None
+    # The id is also the credential (X-Device-Id), so it must be impossible to guess. The app sends Uuid().v4().
+    device_id: Annotated[str, Field(min_length=36, max_length=36), AfterValidator(_random_uuid)]
+    app_version: str | None = Field(None, max_length=20)
     consent_at: LocalTime | None = None
-    tracked_packages: list[str] = []
+    tracked_packages: Packages = []
     wake_mode: Literal["auto", "fixed"] = "auto"
     wake_fixed: time | None = None
     sleep_fixed: time | None = None
 
 
 class DevicePatch(_In):
-    tracked_packages: list[str] | None = None
-    auto_added_packages: list[str] | None = None
-    trusted_packages: list[str] | None = None
+    tracked_packages: Packages | None = None
+    auto_added_packages: Packages | None = None
+    trusted_packages: Packages | None = None
     focus_mode: bool | None = None
     gaming_mode_next: bool | None = None
     wake_mode: Literal["auto", "fixed"] | None = None
     wake_fixed: time | None = None
     sleep_fixed: time | None = None
     theme: Literal["light", "dark", "system"] | None = None
+
+    _nulls = _not_null("tracked_packages", "auto_added_packages", "trusted_packages",
+                       "focus_mode", "gaming_mode_next", "wake_mode", "theme")
 
 
 class SessionIn(_In):
@@ -162,19 +183,20 @@ class SyncIn(_In):
     challenge_done: Rows = []
 
 
-Priority = Literal["high", "medium", "low"]
+Priority = Literal["high", "medium", "low", 1, 2, 3]
+SortOrder = Annotated[int, Field(ge=-MAX_INT, le=MAX_INT)]
 PRIORITY_TO_INT = {"high": 1, "medium": 2, "low": 3}
 INT_TO_PRIORITY = {v: k for k, v in PRIORITY_TO_INT.items()}
 
 
 class TaskIn(_In):
-    id: str
+    id: RowId
     date: date
     title: str = Field(min_length=1, max_length=200)
     duration_min: int = Field(30, ge=1, le=24 * 60)
-    priority: Priority | int = "medium"
+    priority: Priority = "medium"
     start_time: time | None = None
-    sort_order: int = 0
+    sort_order: SortOrder = 0
     status: Literal["todo", "pending", "done", "skipped"] = "todo"
     source: Literal["manual", "smart", "rule"] = "manual"
 
@@ -182,15 +204,17 @@ class TaskIn(_In):
 class TaskPatch(_In):
     title: str | None = Field(None, min_length=1, max_length=200)
     duration_min: int | None = Field(None, ge=1, le=24 * 60)
-    priority: Priority | int | None = None
+    priority: Priority | None = None
     start_time: time | None = None
-    sort_order: int | None = None
+    sort_order: SortOrder | None = None
     status: Literal["todo", "pending", "done", "skipped"] | None = None
     source: Literal["manual", "smart", "rule"] | None = None
+
+    _nulls = _not_null("title", "duration_min", "priority", "sort_order", "status", "source")
 
 
 class SmartOrderIn(_In):
     date: date
     wake_time: time = time(7, 30)
     sleep_time: time = time(23, 30)
-    task_ids: list[str]
+    task_ids: list[RowId] = Field(max_length=500)
