@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy import delete
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import Rules as R
@@ -51,7 +52,12 @@ def register(body: RegisterIn, response: Response, db: Session = Depends(get_db)
         sleep_fixed=body.sleep_fixed,
     )
     db.add(d)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:  # the same registration arrived twice and the other one was first
+        db.rollback()
+        response.status_code = 200
+        return device_json(db.get(Device, body.device_id))
     response.status_code = 201
     return device_json(d)
 

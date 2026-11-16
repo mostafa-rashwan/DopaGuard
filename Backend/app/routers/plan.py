@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -34,7 +35,13 @@ def plan_today(
     day = date_ or (naive(wake_ts).date() if wake_ts else date.today())
     if not FIRST_DAY <= day <= date.today() + timedelta(days=1):
         raise ApiError(422, "validation_error", "Check the date on this phone", {"date": ["Not a possible day for a plan"]})
-    plan = get_today_plan(db, d, day)
+    try:
+        plan = get_today_plan(db, d, day)
+    except IntegrityError:
+        # The dashboard and the tracking service both ask when the app opens. The other request
+        # created the plan first (one per device and day), so use that one.
+        db.rollback()
+        plan = get_today_plan(db, d, day)
     body = plan_json(db, d, plan)
     db.commit()
     return body

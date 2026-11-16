@@ -1,8 +1,13 @@
 """Error format of file 03: { "error": { "code", "message", "fields" } }."""
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+log = logging.getLogger("dopaguard")
 
 
 class ApiError(Exception):
@@ -31,3 +36,14 @@ def install(app: FastAPI) -> None:
     async def _http(_: Request, e: StarletteHTTPException):
         code = {404: "not_found", 401: "unknown_device", 405: "method_not_allowed"}.get(e.status_code, "error")
         return JSONResponse(_body(code, str(e.detail)), status_code=e.status_code)
+
+    @app.exception_handler(IntegrityError)
+    async def _conflict(_: Request, e: IntegrityError):
+        """Another request changed the same rows first. Sending it again works, and the phone does."""
+        log.warning("Conflicting write: %s", e.orig)
+        return JSONResponse(_body("conflict", "The data changed meanwhile, try again"), status_code=409)
+
+    @app.exception_handler(Exception)
+    async def _crash(_: Request, __: Exception):
+        # No logging here: Starlette raises the error again after this response and uvicorn logs it.
+        return JSONResponse(_body("server_error", "Something went wrong on the server"), status_code=500)
