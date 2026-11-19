@@ -1,9 +1,12 @@
-"""ML data export (file 02 §2): sessions, daily_usage, daily_plans, daily_surveys as CSV with file 01 columns.
+"""ML data export (file 02 §2): one CSV per table, with file 01 columns.
+
+`device_id` is replaced by a hash: the real one is the key to that person's data in the API.
 
 Usage:  .venv\\Scripts\\python scripts\\export.py --from 2026-11-01 --out exports
 """
 import argparse
 import csv
+import hashlib
 import sys
 from datetime import date
 from pathlib import Path
@@ -23,12 +26,24 @@ SESSION_COLS = [
 ]
 
 
-def _v(x):
+def _v(row, column: str):
+    x = getattr(row, column)
+    if column == "device_id":
+        return hashlib.sha256(x.encode()).hexdigest()[:16]
     if isinstance(x, bool):
         return int(x)
     if x is None:
         return ""
     return x.isoformat() if hasattr(x, "isoformat") else x
+
+
+def _write(path: Path, columns: dict[str, str], rows) -> None:
+    """columns: name in the CSV → attribute of the row."""
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(columns)
+        for row in rows:
+            w.writerow([_v(row, attr) for attr in columns.values()])
 
 
 def main() -> None:
@@ -40,25 +55,13 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
-        rows = db.scalars(select(AppSession).where(AppSession.day >= a.since).order_by(AppSession.start_ts))
-        with open(out / "sessions.csv", "w", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            w.writerow(SESSION_COLS)
-            for s in rows:
-                w.writerow([_v(s.id if c == "session_id" else getattr(s, c)) for c in SESSION_COLS])
-        cols = [c.name for c in PhoneSession.__table__.columns]
-        with open(out / "phone_sessions.csv", "w", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            w.writerow(cols)
-            for r in db.scalars(select(PhoneSession).where(PhoneSession.day >= a.since).order_by(PhoneSession.start_ts)):
-                w.writerow([_v(getattr(r, c)) for c in cols])
-        for model, name in ((DailyUsage, "daily_usage"), (DailyPlan, "daily_plans"), (DailySurvey, "daily_surveys")):
-            cols = [c.name for c in model.__table__.columns]
-            with open(out / f"{name}.csv", "w", newline="", encoding="utf-8") as f:
-                w = csv.writer(f)
-                w.writerow(cols)
-                for r in db.scalars(select(model).where(model.date >= a.since)):
-                    w.writerow([_v(getattr(r, c)) for c in cols])
+        _write(out / "sessions.csv", {c: "id" if c == "session_id" else c for c in SESSION_COLS},
+               db.scalars(select(AppSession).where(AppSession.day >= a.since).order_by(AppSession.start_ts)))
+        _write(out / "phone_sessions.csv", {c.name: c.name for c in PhoneSession.__table__.columns},
+               db.scalars(select(PhoneSession).where(PhoneSession.day >= a.since).order_by(PhoneSession.start_ts)))
+        for model in (DailyUsage, DailyPlan, DailySurvey):
+            _write(out / f"{model.__tablename__}.csv", {c.name: c.name for c in model.__table__.columns},
+                   db.scalars(select(model).where(model.date >= a.since)))
     print(f"Wrote CSVs to {out.resolve()}")
 
 
