@@ -7,7 +7,6 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
 from . import errors
 from .config import API_PREFIX
@@ -27,7 +26,6 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="DopaGuard API", version="0.1.0", docs_url="/docs", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 errors.install(app)
 
 for r in (plan.router, devices.router, sync.router, tasks.router):

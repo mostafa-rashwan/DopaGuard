@@ -65,6 +65,11 @@ def test_rows_cannot_be_stored_for_a_deleted_device(client):
             db.commit()
 
 
+def test_other_websites_cannot_call_the_api_from_a_browser(client):
+    r = client.get("/api/v1/health", headers={"Origin": "https://example.com"})
+    assert r.status_code == 200 and "access-control-allow-origin" not in r.headers
+
+
 def test_a_conflict_is_409_and_a_crash_is_500_in_the_usual_error_format(client, monkeypatch):
     _, h = register(client)
     quiet = TestClient(app, raise_server_exceptions=False)
