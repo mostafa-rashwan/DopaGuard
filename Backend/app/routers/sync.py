@@ -48,15 +48,33 @@ def _set(row, values: dict):
     return row
 
 
+def _is_final(db: Session, d: Device, row) -> bool:
+    """A session that is already stored for a closed day. The phone counts from its last 26 hours of
+    events, so it sends old sessions again without what happened just before them."""
+    if row is None:
+        return False
+    plan = _row_of_day(db, d, DailyPlan, row.day)
+    return plan is not None and plan.closed
+
+
 def save_usage(db: Session, d: Device, u: DailyUsageIn) -> DailyUsage:
-    row = _row_of_day(db, d, DailyUsage, u.date) or DailyUsage(device_id=d.id)
-    return _set(row, u.model_dump())
+    row = _row_of_day(db, d, DailyUsage, u.date)
+    values = u.model_dump()
+    if row is None:
+        return DailyUsage(device_id=d.id, **values)
+    # For the same reason yesterday is uploaded again with fewer and fewer minutes. A day's counters only go up.
+    for counter in ("total_screen_min", "fast_content_min", "gaming_min", "pickups", "night_use_min", "bypass_count"):
+        values[counter] = max(values[counter], getattr(row, counter))
+    return _set(row, values)
 
 
 def save_session(db: Session, d: Device, s: SessionIn) -> AppSession:
     if s.end_ts < s.start_ts:
         raise RowRejected("end_ts before start_ts")
-    row = _own_row(db, d, AppSession, s.session_id) or AppSession(id=s.session_id, device_id=d.id)
+    row = _own_row(db, d, AppSession, s.session_id)
+    if _is_final(db, d, row):
+        return row
+    row = row or AppSession(id=s.session_id, device_id=d.id)
     row.day = day_of(db, d.id, s.start_ts)
     return _set(row, s.model_dump(exclude={"session_id"}))
 
@@ -64,7 +82,10 @@ def save_session(db: Session, d: Device, s: SessionIn) -> AppSession:
 def save_phone_session(db: Session, d: Device, p: PhoneSessionIn) -> PhoneSession:
     if p.end_ts < p.start_ts:
         raise RowRejected("end_ts before start_ts")
-    row = _own_row(db, d, PhoneSession, p.id) or PhoneSession(id=p.id, device_id=d.id)
+    row = _own_row(db, d, PhoneSession, p.id)
+    if _is_final(db, d, row):
+        return row
+    row = row or PhoneSession(id=p.id, device_id=d.id)
     row.day = day_of(db, d.id, p.start_ts)
     return _set(row, p.model_dump(exclude={"id"}))
 
